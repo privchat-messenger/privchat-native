@@ -1,0 +1,46 @@
+[package]
+name = "privchat-cripto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Las primitivas de PrivChat para las plataformas sin JCA (iOS: docs/diseno-apple.md,
+# B1; docs/diseno-multiplataforma.md §4.2). Rust puro de RustCrypto, sin C:
+# es el «plan B» del diseño, elegido de entrada porque compila para
+# aarch64-apple-ios sin cadena de compilacion ajena. Lo primero que hace
+# esta caja es demostrar, con `cargo run --bin kat`, que da EXACTAMENTE los
+# bytes de los vectores de §3.5 (los mismos que BouncyCastle en la app); si
+# no los diera, B1 se cancela y no hay app de iOS con menos criptografia.
+[lib]
+name = "privchat_cripto"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+# SQLCipher 4 compilado dentro (con CommonCrypto en Apple): el Almacen de iOS.
+rusqlite = { version = "0.39", features = ["bundled-sqlcipher"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+ed25519-dalek = { version = "3" }
+chacha20poly1305 = "0.11"
+hkdf = "0.13"
+hmac = "0.13"
+sha2 = "0.11"
+argon2 = "0.6"
+ml-kem = { version = "0.3", features = ["zeroize"] }
+ml-dsa = { version = "0.1", features = ["zeroize"] }
+getrandom = "0.4"
+hex = "0.4"
+# Cero sobre los secretos que esta caja produce (claves derivadas, secretos
+# compartidos, firmas en curso) en cuanto se han copiado al buffer de quien
+# llama (lote de endurecimiento, punto 5). Las cajas de dalek ya borran sus
+# claves al caer; ml-kem y ml-dsa lo hacen con su feature `zeroize`.
+zeroize = "1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+# SIN LTO ni bitcode: con LTO, los objetos del .a llevan bitcode del LLVM de
+# Rust (22) que las herramientas de Apple (LLVM 17) no leen —`nm` no ve un
+# simbolo y el enlazador podria tropezar igual—. Sin LTO cargo emite codigo
+# maquina limpio (`embed-bitcode=no`). Lo que se ahorra con LTO se recorta
+# al enlazar la app en Xcode.
+lto = false

@@ -1,0 +1,38 @@
+[package]
+name = "privchat-ble"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Bluetooth LE para el Buzón en Linux (docs/diseno-buzon.md §8, fase 3c): el
+# mismo anuncio y el mismo canal L2CAP que usa la app de Android
+# (app/.../cerca/MedioBle.kt), sobre BlueZ por D-Bus. Solo Linux: en Android y
+# en el iPhone el Bluetooth lo da el sistema. Desde el 13-11-2026 también la usa
+# «En persona» del escritorio de Linux (docs/diseno-bluetooth-pc.md, opción A).
+# macOS (misma opción A): la misma frontera JNI sobre CoreBluetooth
+# (src/macos.rs), anunciando como el iPhone (UUID de servicio).
+[lib]
+name = "privchat_ble"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17", default-features = false, features = ["bluetoothd", "l2cap"] }
+# libdbus compilada desde su código: así no hace falta libdbus-1-dev en la
+# máquina que compila, y la .so no depende de la versión del sistema.
+dbus = { version = "0.9", features = ["vendored"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "io-util", "macros"] }
+futures = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSStream", "NSString", "NSUUID", "NSValue", "NSBundle", "NSObject"] }
+objc2-core-bluetooth = "0.3"
+dispatch2 = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

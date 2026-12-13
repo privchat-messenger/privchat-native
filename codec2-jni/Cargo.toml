@@ -1,0 +1,43 @@
+[package]
+name = "privchat-codec2"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Codec2 (voz de 1 200/1 300 bit/s) para la nota de voz por la malla
+# (docs/diseno-codec2-voip.md §2). Biblioteca APARTE de privchat_arti, como
+# privchat_camara: quien no manda voz por radio no mete este codigo en su
+# proceso. A DIFERENCIA de camara, SI se compila para Android: alli no hay
+# codec del sistema para Codec2 (Opus si lo hay, Codec2 no).
+#
+# Licencia: se usa el puerto Rust `codec2` bajo su opcion **MIT** (es doble,
+# "LGPL-2.1-only AND MIT"). Con MIT no hay obligacion de reenlazado, asi que
+# iPhone no tiene el problema de la LGPL (docs/diseno-codec2-voip.md §7). El
+# precio es que el puerto no trae 700C: se usan 1300 (por defecto) y 1200.
+[lib]
+name = "privchat_codec2"
+# `rlib` además de cdylib/staticlib: en iOS esta caja es una **dependencia** de
+# arti-jni (feature `capi`), que la enlaza dentro de su único `.a` para no
+# duplicar core/std (docs/diseno-codec2-voip.md §7; la misma regla que cripto).
+# En Android sigue siendo su propia `.so` (cdylib), aparte de arti.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# `jni`: la frontera de Android y la JVM. `capi`: la hermana extern "C" para
+# Kotlin/Native (iOS). Por defecto JNI; iOS compila con --no-default-features --features capi.
+default = ["jni"]
+jni = ["dep:jni"]
+capi = []
+
+[dependencies]
+codec2 = "0.3.1"
+jni = { version = "0.21", optional = true }
+
+[profile.release]
+# opt-level 2, no "z": el bucle de codec2 y el del remuestreo son aritmetica
+# cerrada, y "z" castiga esos bucles en Windows (leccion de privchat_camara y
+# del consenso de Tor, implementacion.md §8.36). La caja entera son pocos KiB.
+opt-level = 2
+lto = "thin"
+codegen-units = 1
+strip = true

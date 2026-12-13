@@ -1,0 +1,145 @@
+[package]
+name = "privchat-arti"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Envoltorio JNI sobre arti (el Tor en Rust). Se compila a una .so por ABI y
+# se empaqueta en el APK; la app no depende de Orbot ni de ningun demonio
+# externo, que es justo lo que pide el documento de diseño (§4.2).
+[lib]
+name = "privchat_arti"
+crate-type = ["cdylib"]
+
+[features]
+# `jni`: la frontera de Android y de la JVM (la de siempre). `capi`: la hermana
+# extern "C" para Kotlin/Native (iOS). `pt`: transportes conectables (lyrebird
+# como proceso externo), que en iOS no pueden existir.
+default = ["jni", "pt"]
+jni = ["dep:jni"]
+# capi arrastra la caja cripto/ para que iOS enlace UNA sola biblioteca de Rust:
+# dos staticlib con su propia copia de core/std duplican simbolos al enlazar la app.
+capi = ["dep:privchat-cripto", "dep:privchat-codec2"]
+pt = ["arti-client/pt-client"]
+
+[dependencies]
+privchat-cripto = { path = "../cripto", optional = true }
+# Solo para iOS (feature capi): Codec2 va dentro de ESTA biblioteca estática,
+# sin la frontera JNI (default-features=false quita `jni`). Android la compila
+# aparte como su propia .so. Ver docs/diseno-codec2-voip.md §7.
+privchat-codec2 = { path = "../codec2-jni", optional = true, default-features = false, features = ["capi"] }
+# experimental-api hace falta porque la API de servicios onion todavia no
+# esta cubierta por las garantias de semver de arti.
+arti-client = { version = "0.48.0", default-features = false, features = [
+    "tokio",
+    "rustls",
+    "onion-service-client",
+    "onion-service-service",
+    "experimental-api",
+    "compression",
+    # Keystore en memoria: sin esto arti escribe la clave de identidad del
+    # servicio onion en su directorio de estado, fuera de nuestro cifrado.
+    "keymgr",
+    "ephemeral-keystore",
+    # Puentes: repetidores que no salen en la lista publica de Tor. Es Rust
+    # puro —solo activa el soporte en tor-guardmgr y tor-dirmgr— y no arrastra
+    # binarios ni toolchains nuevos.
+    "bridge-client",
+    # Transportes conectables (obfs4, snowflake, meek_lite, webtunnel).
+    #
+    # Trae tor-ptmgr, que **lanza un binario externo**: `liblyrebird.so`, que va
+    # en jniLibs y es el lyrebird del Tor Project compilado en Go. No hay
+    # alternativa en Rust puro hoy — comprobado contra la rama `main` de arti,
+    # donde `tor-ptmgr/src/ipc.rs` sigue siendo `Command::new(...).spawn()` — y
+    # su propio README dice que los transportes se entregan como binarios
+    # externos con un proxy SOCKS. Es la via oficial, la misma que usa Orbot.
+    #
+    # Por eso `useLegacyPackaging = true` en app/build.gradle.kts: desde API 29
+    # solo se puede ejecutar desde `nativeLibraryDir`, y eso exige extraer.
+    # Vanguards para los circuitos de servicio onion. Sin esta feature arti
+    # no los compila y un onion de larga vida —un bot 24/7, pero tambien un
+    # telefono que no se apaga— queda expuesto al descubrimiento de guardia
+    # clasico (docs/diseno-bots.md §9.1). Faltaba desde el principio.
+    "vanguards",
+] }
+tor-hsservice = "0.48.0"
+tor-hscrypto = "0.48.0"
+tor-llcrypto = "0.48.0"
+tor-keymgr = { version = "0.48.0", features = ["ephemeral-keystore"] }
+tor-config = "0.48.0"
+# Solo por `VanguardMode`, para pedir vanguards en modo Full (2.3.0).
+tor-guardmgr = { version = "0.48.0", features = ["vanguards"] }
+tor-cell = "0.48.0"
+tor-linkspec = "0.48.0"
+tor-rtcompat = { version = "0.48.0", features = ["tokio", "rustls"] }
+# HsId no implementa Display a proposito (para que una direccion .onion no
+# acabe en un log por descuido); safelog aporta el display_unredacted explicito.
+safelog = "0.10"
+
+# arti guarda el directorio de repetidores en SQLite (tor-dirmgr). El NDK no
+# trae libsqlite3 para enlazar, asi que se compila desde fuente: se declara
+# aqui solo para activar la feature "bundled", que por unificacion de
+# features aplica tambien a la copia que usa tor-dirmgr.
+rusqlite = { version = "0.39", features = ["bundled"] }
+
+# rustls no elige proveedor criptografico por su cuenta: sin esto la app
+# aborta en el primer TLS con "Could not automatically determine the
+# process-level CryptoProvider". Se usa ring y no aws-lc-rs porque ring se
+# compila con el clang del NDK, mientras que aws-lc-rs pediria ademas cmake
+# y Go en la maquina de build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+
+# TLS asincrono sobre el DataStream de arti (que implementa los traits de
+# `futures`, no los de tokio) para pedir puentes frescos a moat POR Tor: ver
+# `moat_fetch`. futures-rustls es rustls envuelto en esos traits, sin arrastrar
+# hyper ni tokio-rustls.
+futures-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# Las CA raiz para validar el certificado de bridges.torproject.org. Sin esto
+# habria que confiar en cualquier certificado, que en el fetch de puentes es
+# justo lo que no se puede hacer.
+webpki-roots = "0.26"
+
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time", "sync"] }
+futures = "0.3"
+jni = { version = "0.21", optional = true }
+
+# Solo para bajar la prioridad de los hilos de tokio (ver init del runtime).
+# Fijada a proposito: desde libc 0.2.190 `proc_pidinfo` ya no existe para iOS y
+# sysinfo 0.38 (que trae tor-memquota) no compila alli. Comprobado el 11-11-2026:
+# con 0.2.189 compila y con 0.2.190 no. Quitar cuando arti admita un sysinfo nuevo.
+libc = "=0.2.189"
+# Cero sobre las semillas de los servicios onion en cuanto arti ha derivado
+# sus pares (lote de endurecimiento, punto 5). arti y dalek ya lo usan para
+# lo suyo; esto es para lo nuestro. Ya estaba en el arbol de dependencias.
+zeroize = "1"
+anyhow = "1"
+
+# Los mensajes propios de este envoltorio van a `log`; los internos de arti
+# usan `tracing` y se puentean con una capa `fmt` que escribe por ese mismo
+# camino (ver init_tracing en lib.rs). Solo se activa en builds depurables:
+# esos mensajes dicen con que repetidores se habla. A donde va `log` depende
+# del sistema: logcat en Android, stderr (journald) en el demonio de bots.
+log = "0.4"
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+    "fmt",
+    "registry",
+    "std",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+
+[profile.release]
+opt-level = "z"
+# LTO "thin": el enlazado completo sobre las ~400 crates de arti multiplica el
+# tiempo de build por varios y el .so apenas baja de tamano.
+lto = "thin"
+codegen-units = 1
+strip = true
+# Sin panic="abort" a proposito: en una libreria JNI, un panic con abort se
+# lleva por delante la app entera. Aqui se desenrolla y se atrapa en la
+# frontera JNI (ver catch_jni en lib.rs), que devuelve un error en vez de
+# matar el proceso.

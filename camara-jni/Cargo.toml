@@ -1,0 +1,49 @@
+[package]
+name = "privchat-camara"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# La camara del escritorio (docs/diseno-camara-escritorio.md). Biblioteca
+# APARTE de `privchat_arti` a proposito (decision 2): quien nunca abre la
+# camara no mete este codigo en su proceso.
+#
+# **No se compila para Android**: alli la camara es CameraX, que ya funciona y
+# tiene los permisos del sistema detras (decision 3).
+[lib]
+name = "privchat_camara"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+# V4L2 en Linux y Media Foundation en Windows. Sin nada mas: esta caja no abre
+# ficheros, ni sockets, ni microfonos (decision 8 y §1 del diseno).
+nokhwa = { version = "0.10", default-features = false, features = ["input-native", "decoding"] }
+
+# H.264 del sistema para las videollamadas (docs/diseno-videollamadas.md §15.7):
+# Media Foundation de Windows. El crate ya venía con nokhwa; aquí solo se piden
+# las partes que hacen falta.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Ole",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+] }
+
+# Y en Linux, el GStreamer del sistema, cargado al vuelo (`dlopen`) para que
+# quien no lo tenga siga abriendo la cámara: por eso libloading y no un enlace.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+
+[profile.release]
+# opt-level 3 y NO "z", al reves que arti, y por una razon aprendida a golpes:
+# convertir cada cuadro de YUYV o MJPEG a RGB es el bucle mas caliente que hay
+# aqui, y en Windows ya se ha visto lo que "z" le hace a un bucle de bytes
+# (el consenso de Tor, implementacion.md §8.36). La caja entera son unos
+# cientos de KiB: el tamano no es el problema.
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
