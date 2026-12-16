@@ -1,0 +1,5 @@
+target/
+build/
+__pycache__/
+/nativo/
+/third-party/

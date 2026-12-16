@@ -15,9 +15,7 @@
 //!   `listenUsingInsecureL2capChannel` de Android: el apretón de `EnlaceCerca`
 //!   es el que autentica y cifra.
 //!
-//! **Elegir el adaptador** (decisión del usuario del 13-11-2026: «puede que
-//! tengamos un Bluetooth en el PC y conectemos otro por USB que queramos
-//! usar»): [nativeAdaptadores] enseña los que ve BlueZ y [nativeAbrir] arranca
+//! **Elegir el adaptador** (decisión propia del 13-11-2026): [nativeAdaptadores] enseña los que ve BlueZ y [nativeAbrir] arranca
 //! con el pedido, por nombre (`hci1`) o por dirección. Con más de uno, los
 //! canales L2CAP se atan a la dirección del elegido; con uno solo se sigue
 //! atando a «cualquiera», exactamente como antes.
