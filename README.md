@@ -26,7 +26,7 @@ bergamot-translator, sherpa-onnx and Monero at the pinned commits;
 `habla-jni/parchear.py` and `traductor-jni/parchear.sh` are the patches applied
 to them.
 
-This snapshot corresponds to **Android 2.36.2 (build 110), desktop 1.28.0, iPhone 1.6.1 (55) and PrivChat Live 1.28.0**.
+This snapshot corresponds to **Android 2.36.3 (build 111), desktop 1.28.0, iPhone 1.6.2 (56) and PrivChat Live 1.28.0**.
 
 ## Build it
 
