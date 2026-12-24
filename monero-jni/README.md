@@ -12,6 +12,7 @@ oficial** (v0.18.5.4, commit `85f036ba`), sin `wallet2_api` ni `monero_c`
 |---|---|
 | `privchat_monero.h` | la frontera C (`pm_*`): la del iPhone por cinterop y la que usa la JNI |
 | `src/monedero.cpp` | el envoltorio sobre wallet2: el **cliente HTTP delegado** (toda la red por la función de transporte del llamador) y el **hilo dueño** por monedero |
+| `src/sin_minero.cpp` y `parchear-genesis.py` | lo que deja fuera de la biblioteca el minero de Monero, RandomX y el resto del nodo que wallet2 arrastraba sin usar (`docs/implementacion.md` §4.196); los guiones lo comprueban en el mapa del enlace |
 | `src/jni.cpp` | la JNI, para `es.secureaudit.p2pmsg.monero.MoneroNativo` (`nucleo/jvmMain`) |
 | `construir-linux.sh` | `.so` de Linux x86_64 → `nativo/linux-x86_64/` |
 | `construir-windows.sh` | `.dll` de Windows x86_64 con MinGW desde WSL → `nativo/windows-x86_64/` |

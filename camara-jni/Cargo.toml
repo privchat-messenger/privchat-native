@@ -30,6 +30,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_Com",
     "Win32_System_Variant",
+    # «Compartir» de Windows hacia PrivChat (src/compartir_win.rs, J33 del diario): la activación del paquete y lo que
+    # entrega la otra app. La misma caja `windows`; ninguna nueva.
+    "ApplicationModel_Activation",
+    "ApplicationModel_DataTransfer_ShareTarget",
+    "Foundation_Collections",
+    "Storage",
 ] }
 
 # Y en Linux, el GStreamer del sistema, cargado al vuelo (`dlopen`) para que

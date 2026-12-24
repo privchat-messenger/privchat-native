@@ -15,7 +15,8 @@ set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
 RAIZ=${RAIZ:-$HOME/monero-fase0}
 HOST=x86_64-w64-mingw32
-M="$RAIZ/monero"; B="$M/build-$HOST"; DEP="$M/contrib/depends/$HOST"
+# Carpeta "-gc": wallet2 compilado con cada función en su sección (§4.196).
+M="$RAIZ/monero"; B="$M/build-$HOST-gc"; DEP="$M/contrib/depends/$HOST"
 J=${J:-8}; JW=${JW:-4}
 JNI_WIN=${JNI_WIN:-/mnt/c/Program Files/Java/jdk-21/include}
 [ -f "$JNI_WIN/jni.h" ] && [ -f "$JNI_WIN/win32/jni_md.h" ] || { echo "faltan jni.h y win32/jni_md.h en $JNI_WIN"; exit 1; }
@@ -45,7 +46,9 @@ mkdir -p "$B"; cd "$B"
 t0=$(date +%s)
 cmake -DCMAKE_TOOLCHAIN_FILE="$DEP/share/toolchain.cmake" \
       -DCMAKE_BUILD_TYPE=Release -DSTATIC=ON -DBUILD_GUI_DEPS=ON -DBUILD_TESTS=OFF \
-      -DUSE_DEVICE_TREZOR=OFF -DUSE_READLINE=OFF -DSTACK_TRACE=OFF -DMANUAL_SUBMODULES=1 .. > /dev/null
+      -DUSE_DEVICE_TREZOR=OFF -DUSE_READLINE=OFF -DSTACK_TRACE=OFF -DMANUAL_SUBMODULES=1 \
+      -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" .. > /dev/null
+python3 "$AQUI/parchear-genesis.py" "$M"   # el génesis sin el minero (§4.196)
 make -j"$JW" wallet_api
 echo "wallet2_s=$(( $(date +%s) - t0 ))"
 
@@ -54,12 +57,12 @@ t0=$(date +%s)
 # Todo estático (libstdc++, libgcc, winpthreads y libssp, la protección de pila
 # con la que se compila Monero, dentro): la DLL no pide nada
 # que no traiga Windows.
-$HOST-g++ -std=c++17 -O2 -shared -o "$SAL/privchat_monero.dll" \
-  "$AQUI/src/monedero.cpp" "$AQUI/src/jni.cpp" \
+$HOST-g++ -std=c++17 -O2 -ffunction-sections -fdata-sections -shared -o "$SAL/privchat_monero.dll" \
+  "$AQUI/src/monedero.cpp" "$AQUI/src/jni.cpp" "$AQUI/src/sin_minero.cpp" \
   -I"$M/src" -I"$M/contrib/epee/include" -I"$M/external" -I"$M/external/easylogging++" \
   -I"$M/external/rapidjson/include" -I"$B/generated_include" -I"$B" -I"$DEP/include" \
   -I"$JNI_WIN" -I"$JNI_WIN/win32" -DBOOST_ALL_NO_LIB=1 -DWIN32_LEAN_AND_MEAN -w \
-  -Wl,--exclude-all-symbols -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va \
+  -Wl,--gc-sections -Wl,-Map="$SAL/enlace.map" -Wl,--exclude-all-symbols -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va \
   -Wl,--start-group $(find "$B" -name "*.a" | sort) "$DEP"/lib/libboost_*.a "$DEP"/lib/libssl.a \
   "$DEP"/lib/libcrypto.a "$DEP"/lib/libsodium.a "$DEP"/lib/libunbound.a "$DEP"/lib/libexpat.a -Wl,--end-group \
   -static -static-libgcc -static-libstdc++ -lws2_32 -lwsock32 -lmswsock -liphlpapi -lcrypt32 -lbcrypt -luserenv \
@@ -69,7 +72,13 @@ echo "envoltorio_s=$(( $(date +%s) - t0 ))"
 N=$($HOST-nm "$SAL/privchat_monero.dll" 2>/dev/null | grep -ci "libiconv\|zmq_" || true)
 echo "simbolos libiconv/zmq: $N"
 [ "$N" = "0" ] || { echo "libiconv o zmq dentro de la DLL"; exit 1; }
+# Sin el minero (2026-12-21, implementacion.md §4.196): src/sin_minero.cpp,
+# delante de las bibliotecas, evita que el enlazador saque miner.cpp.o,
+# rx-slow-hash.c.o y RandomX; --gc-sections tira además lo que el monedero no
+# alcanza (el resto del nodo). El mapa del enlace lo comprueba.
+grep -q "miner\.cpp\.o\|librandomx\.a(\|rx-slow-hash\|blockchain\.cpp\.o\|cryptonote_core\.cpp\.o\|db_lmdb" "$SAL/enlace.map" && { echo "el minero o RandomX han entrado en el enlace"; exit 1; } || true
 $HOST-strip --strip-unneeded "$SAL/privchat_monero.dll"
+grep -qai "randomx\|start-mining\|background mining" "$SAL/privchat_monero.dll" && { echo "queda texto del minero"; exit 1; } || true
 ls -l "$SAL/privchat_monero.dll"
 
 # Lo que pide y lo que da.

@@ -1004,3 +1004,39 @@ pub extern "system" fn Java_es_secureaudit_privchat_escritorio_VentanasNativo_ca
         }
     })
 }
+
+// ---------------- «Compartir» de Windows (docs/diseno-diario-notas.md, J33) ----------------
+
+#[cfg(windows)]
+mod compartir_win;
+
+/// Lo que otra app compartió con PrivChat, o null si a este proceso no lo lanzó «Compartir» (o no es Windows). Líneas
+/// `clave \t valor`: `T` el título, `X` el texto (los saltos de línea como `\n` escapado), `F` la ruta de un fichero y
+/// `S` cuántos elementos no tenían ruta. Solo contesta la primera vez que se le pregunta.
+#[no_mangle]
+pub extern "system" fn Java_es_secureaudit_privchat_escritorio_CompartirNativo_recibir<'a>(env: JNIEnv<'a>, _clase: JClass<'a>) -> jni::sys::jstring {
+    atrapar(std::ptr::null_mut(), || {
+        #[cfg(windows)]
+        {
+            let Some(c) = compartir_win::recibir() else { return std::ptr::null_mut() };
+            let escapar = |s: &str| s.replace('\\', "\\\\").replace('\r', "").replace('\n', "\\n").replace('\t', " ");
+            let mut lineas = vec![format!("T\t{}", escapar(&c.titulo)), format!("X\t{}", escapar(&c.texto)), format!("S\t{}", c.sin_ruta)];
+            lineas.extend(c.ficheros.iter().map(|f| format!("F\t{}", f.replace(['\n', '\r', '\t'], " "))));
+            env.new_string(lineas.join("\n")).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = env;
+            std::ptr::null_mut()
+        }
+    })
+}
+
+/// Le dice a Windows que lo compartido ya está atendido (guardado o cancelado).
+#[no_mangle]
+pub extern "system" fn Java_es_secureaudit_privchat_escritorio_CompartirNativo_terminar<'a>(_env: JNIEnv<'a>, _clase: JClass<'a>) {
+    atrapar((), || {
+        #[cfg(windows)]
+        compartir_win::terminar();
+    })
+}

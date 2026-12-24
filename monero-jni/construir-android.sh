@@ -104,7 +104,12 @@ fi
 paso wallet2
 # Sin borrar "$B/translations": con el árbol ya configurado, make no regenera
 # translation_files.h y la segunda pasada fallaba (fase 2).
-B="$A/monero-build"; mkdir -p "$B"
+# Sin el minero (2026-12-21, implementacion.md §4.196): cada función en su
+# sección (-ffunction-sections) para que el enlace final tire lo que el monedero
+# no alcanza (--gc-sections), y el génesis sin pasar por el minero. Carpeta
+# propia: los objetos de "monero-build" se compilaron sin esas opciones.
+B="$A/monero-build-gc"; mkdir -p "$B"
+python3 "$AQUI/parchear-genesis.py" "$M"
 # Sin CC/CXX del NDK en el entorno: el NDK entra por el toolchain de CMake, y la
 # herramienta generate_translations_header (un ExternalProject que se ejecuta
 # durante la compilación) tiene que salir para el PC, no para Android.
@@ -115,18 +120,24 @@ $SINNDK cmake -S "$M" -B "$B" -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.t
   -DARCH=$ARCH -DSTATIC=ON -DBUILD_GUI_DEPS=ON -DBUILD_TESTS=OFF -DUSE_DEVICE_TREZOR=OFF -DUSE_READLINE=OFF \
   -DMANUAL_SUBMODULES=1 -DCMAKE_FIND_ROOT_PATH="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
   -DBOOST_ROOT="$PREFIX" -DBoost_USE_STATIC_LIBS=ON -DBoost_NO_SYSTEM_PATHS=ON \
-  -DOPENSSL_ROOT_DIR="$PREFIX" -DOPENSSL_USE_STATIC_LIBS=ON > "$A/cmake.log" 2>&1 || { tail -30 "$A/cmake.log"; exit 1; }
+  -DOPENSSL_ROOT_DIR="$PREFIX" -DOPENSSL_USE_STATIC_LIBS=ON \
+  -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" > "$A/cmake.log" 2>&1 || { tail -30 "$A/cmake.log"; exit 1; }
 $SINNDK make -C "$B" -j"$JW" wallet_api > "$A/make.log" 2>&1 || { grep -E "error|Error" "$A/make.log" | head -20; exit 1; }
 fin wallet2
 
 paso envoltorio
 SAL="$A/libprivchat_monero.so"
-"$CXX" -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -o "$SAL"   "$AQUI/src/monedero.cpp" "$AQUI/src/jni.cpp"   -I"$M/src" -I"$M/contrib/epee/include" -I"$M/external" -I"$M/external/easylogging++"   -I"$M/external/rapidjson/include" -I"$B/generated_include" -I"$B" -I"$PREFIX/include" -DBOOST_ALL_NO_LIB=1 -w   -Wl,--start-group $(find "$B" -name "*.a" | sort) "$PREFIX"/lib/libboost_*.a "$PREFIX"/lib/libssl.a "$PREFIX"/lib/libcrypto.a   "$PREFIX"/lib/libsodium.a "$PREFIX"/lib/libunbound.a "$PREFIX"/lib/libexpat.a -Wl,--end-group   -llog -static-libstdc++ -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now   -Wl,-z,max-page-size=16384
+"$CXX" -std=c++17 -O2 -fPIC -ffunction-sections -fdata-sections -shared -fvisibility=hidden -o "$SAL"   "$AQUI/src/monedero.cpp" "$AQUI/src/jni.cpp" "$AQUI/src/sin_minero.cpp"   -I"$M/src" -I"$M/contrib/epee/include" -I"$M/external" -I"$M/external/easylogging++"   -I"$M/external/rapidjson/include" -I"$B/generated_include" -I"$B" -I"$PREFIX/include" -DBOOST_ALL_NO_LIB=1 -w   -Wl,--start-group $(find "$B" -name "*.a" | sort) "$PREFIX"/lib/libboost_*.a "$PREFIX"/lib/libssl.a "$PREFIX"/lib/libcrypto.a   "$PREFIX"/lib/libsodium.a "$PREFIX"/lib/libunbound.a "$PREFIX"/lib/libexpat.a -Wl,--end-group   -llog -static-libstdc++ -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,-z,noexecstack -Wl,-z,relro,-z,now   -Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--why-extract="$A/porque.txt"
 # Licencias (§7), antes de quitar los símbolos: ni ZeroMQ (MPL) ni libiconv (LGPL).
 Z=$(llvm-nm "$SAL" | grep -c " zmq_" || true); I=$(llvm-nm "$SAL" | grep -ci "libiconv" || true)
 echo "simbolos_zmq=$Z simbolos_libiconv=$I" | tee -a "$reg"
 [ "$Z$I" = "00" ] || { echo "ZeroMQ o libiconv dentro"; exit 1; }
+# Ni el minero ni RandomX: ni sus ficheros salen de los archivos ni queda su texto.
+MIN=$(grep -c "miner\.cpp\.o\|librandomx\|rx-slow-hash\|blockchain\.cpp\.o\|cryptonote_core\.cpp\.o\|db_lmdb" "$A/porque.txt" || true)
+echo "ficheros_del_minero=$MIN" | tee -a "$reg"
+[ "$MIN" = "0" ] || { echo "el minero o RandomX han entrado en el enlace"; exit 1; }
 llvm-strip --strip-unneeded "$SAL"
+grep -qai "randomx\|start-mining\|background mining" "$SAL" && { echo "queda texto del minero"; exit 1; } || true
 fin envoltorio
 
 echo "== comprobaciones"
